@@ -317,14 +317,15 @@
   {
     const ord = [1, 0, 2, 3, 4], val = (v, m) => (Array.isArray(v) ? v[m] : v);
     const rows = [...N.rows].sort((a, b) => b.v1[1][1] - a.v1[1][1]);
-    const best = ord.map((c) => [0, 1].map((m) => Math.max(...rows.map((r) => val(r.v1[c], m)))));
+    const all = [N.ref.v, ...rows.map((r) => r.v1)];
+    const best = ord.map((c) => [0, 1].map((m) => Math.max(...all.map((v) => val(v[c], m)))));
     const cell = (v, k, bold) => {
       if (!Array.isArray(v)) return `<td>${bold && v === best[k][0] ? `<strong>${f1(v)}</strong>` : f1(v)}</td>`;
       return `<td>${[0, 1].map((m) => (bold && v[m] === best[k][m] ? `<strong>${f1(v[m])}</strong>` : f1(v[m]))).join(" / ")}</td>`;
     };
     document.getElementById("t-nuplan").innerHTML =
       `<table><thead><tr><th>Planner</th>${ord.map((c) => `<th>${N.columns[c]}</th>`).join("")}</tr></thead><tbody>` +
-      `<tr class="ref"><td>${N.ref.name}</td>${ord.map((c, k) => cell(N.ref.v[c], k, false)).join("")}</tr>` +
+      `<tr class="ref"><td>${N.ref.name}</td>${ord.map((c, k) => cell(N.ref.v[c], k, true)).join("")}</tr>` +
       rows.map((r) => `<tr><td>${r.name}</td>${ord.map((c, k) => cell(r.v1[c], k, true)).join("")}</tr>`).join("") +
       "</tbody></table>";
   }
