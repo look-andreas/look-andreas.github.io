@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Old-School Planners, Revisited</title>
+<meta name="description" content="Where do learned planners really stand? We kept UniAD's learned perception, swapped its planner for sixteen textbook planners and drove them closed loop on nuScenes, nuPlan and HUGSIM.">
+<meta name="author" content="Andreas Look">
+<meta name="citation_title" content="Old-School Planners Drive (Sometimes) Better Than Learned Ones">
+<meta name="citation_author" content="Look, Andreas">
+<meta name="citation_publication_date" content="2026/11">
+<link rel="stylesheet" href="assets/style.css">
+<script>
+  try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <div class="kicker"><a class="home" href="../../index.html">Andreas Look</a> · <a class="home" href="../index.html">Blog</a> · autonomous driving</div>
+  <button class="theme" id="themeBtn" type="button">Theme</button>
+</header>
+
+<h1>Old-School Planners Drive (Sometimes) Better Than Learned Ones</h1>
+<p class="lede">End-to-end driving models learn to plan from data, and hand-written planners are widely treated as a thing of the past. But where do learned planners really stand? We kept UniAD's learned perception, swapped its learned planner for sixteen textbook planners, and drove them closed loop in HUGSIM and nuPlan and open loop on nuScenes. </p>
+<div class="byline">Andreas Look · November 2026 · <a href="#cite">Cite</a></div>
+
+<div class="tldr">
+<strong>TL;DR</strong>
+<ul>
+  <li>On the HUGSIM closed-loop benchmark, with UniAD's own perception and no tuning on HUGSIM, the best textbook planner (hybrid A* + optimisation) scores <strong>41.8 against 32.0</strong> for UniAD's learned planner. That is ahead of DriveZero (39.4) but well behind the best published method, TerraTransfer++ (54.7).</li>
+  <li>UniAD's planner often drives into cars that the textbook planner avoids: standing in the lane, oncoming, slow ahead. A path search plans around standing cars; a trajectory optimiser checks every surrounding moving car's prediction.</li>
+  <li>Open loop on nuScenes the textbook planners are also closer to the human driver (L2 0.73 m vs 0.95 m), and in nuPlan the best one reaches 90.0 on Val14 (PDM-Closed: 92.8) and beats PDM-Closed on Test14-hard (75.3 vs 65.1).</li>
+</ul>
+</div>
+
+<h2>The setup</h2>
+<p>End-to-end models like UniAD learn perception, prediction and planning jointly, which makes it hard to tell whether a score comes from what the model <em>sees</em> or how it <em>decides</em>. We keep UniAD's perception frozen and replace only the planner.</p>
+
+<figure class="pipe" aria-label="Pipeline diagram">
+  <div class="pipe-row">
+    <div class="node in">Cameras<small>6 views</small></div>
+    <div class="arrow" aria-hidden="true">→</div>
+    <div class="node uniad">UniAD perception<small>tracked boxes + forecasts, occupancy, drivable &amp; lane masks</small></div>
+    <div class="arrow" aria-hidden="true">→</div>
+    <div class="stack">
+      <div class="node e2e">UniAD's learned planner<small>the baseline</small></div>
+      <div class="node ours">Path source → trajectory method<small>4 × 4 textbook planners (ours)</small></div>
+    </div>
+    <div class="arrow" aria-hidden="true">→</div>
+    <div class="node in">6 waypoints<small>3 s, every 0.5 s → controller</small></div>
+  </div>
+  <figcaption>The textbook planners use only UniAD's decoded outputs, the navigation command (left / straight / right) and the ego's speed, acceleration and yaw rate: no HD map, no ground truth. UniAD is the official v2.0 checkpoint. All planner parameters were tuned on training scenes only (nuScenes; for nuPlan, nuPlan training logs) and frozen before the benchmark runs.</figcaption>
+</figure>
+
+<h2>How a plan is made</h2>
+<p>Each planner has two stages, as in a textbook planning stack. A <strong>path source</strong> decides <em>where</em> to drive: a reference line chosen from a fan of candidate curves on UniAD's drivable area, or a search (A*, hybrid A*, RRT*) that also routes around standing obstacles. A <strong>trajectory method</strong> decides <em>when to be where</em> along that path, checking the ego against every moving car's forecast at each time step: a Frenet lattice, a nonlinear optimisation, a speed–time search (ST) or the dynamic window approach (DWA). Four sources × four methods give sixteen planners. For where the other cars will go, all trajectory methods simply use UniAD's own motion forecasts; we add no prediction model of our own.</p>
+
+<details class="deep">
+<summary><strong>How the planners work in detail</strong> (goal, methods, example figure)</summary>
+<p><strong>The goal.</strong> UniAD gives no route, only the navigation command and its bird's-eye-view masks. We fan out smooth candidate curves from the ego, keep the one that stays longest on UniAD's drivable area and matches the command, and put the goal on it at a speed-dependent look-ahead (3 s at the current speed plus 14 m, clipped to 10–50 m). All path sources aim at this goal.</p>
+<div class="cards">
+  <div class="card">
+    <h4>Path sources</h4>
+    <dl>
+      <dt>Reference line ("refline"; in nuPlan "route")</dt><dd>On nuScenes and HUGSIM: a search over about 100 smooth candidate curves fanned out from the ego (straight, or bending left or right with different radii and onsets), keeping the one that stays longest on UniAD's drivable area and matches the command. It does not avoid obstacles. In nuPlan it is the lane centreline of the map route instead.</dd>
+      <dt>A*</dt><dd>Cheapest path over a 0.5 m grid. Cells off the drivable mask or next to a standing obstacle are blocked; road edges, lane dividers and obstacle surroundings cost extra. The car is treated as a point, and the path is smoothed afterwards.</dd>
+      <dt>Hybrid A*</dt><dd>Like A*, but every node is a car pose (position and heading) and every edge an arc the car can actually drive. The whole car body is checked against obstacles (details below).</dd>
+      <dt>RRT*</dt><dd>A random tree grown through free space, biased towards the reference line and rewired to the shortest connection, then smoothed.</dd>
+    </dl>
+  </div>
+  <div class="card">
+    <h4>Trajectory methods</h4>
+    <dl>
+      <dt>Lattice</dt><dd>Hundreds of candidate manoeuvres in a frame aligned with the path from the path source (different lateral offsets, durations, end speeds, or following the car ahead). Infeasible or colliding ones are discarded and the cheapest is driven.</dd>
+      <dt>Optim</dt><dd>An optimisation problem over the next 3 s (kinematic car model, 0.25 s steps): find the accelerations and turn rates that follow the path at a target speed, stay comfortable and on the drivable area, and keep a margin from every predicted car at the same moment in time. The gradient based solver starts from several guesses: along the path; the whole trajectory shifted to the left or right (the shift ramps in over the first 1.5 s and then stays); braking; constant speed and turn rate; and the previous plan. Each guess only sets where the solver starts, and the best collision-free solution wins. This is how it decides whether to pass a car on the left or on the right.</dd>
+      <dt>ST</dt><dd>The path stays fixed; only the speed profile is chosen, over a time × distance grid in which predicted cars block cells. It can yield, go first or stop, but never leave the path.</dd>
+      <dt>DWA</dt><dd>Samples speed and turn-rate pairs reachable within 0.5 s, rolls each out as an arc, drops arcs that could not stop before a conflict, and scores the rest on heading towards a point on the path ahead, staying near the path, clearance, speed and staying on the road.</dd>
+    </dl>
+    <p class="note"><strong>Target speed.</strong> Without a map there are no speed limits, so the planners mostly try to keep their current speed. The optimiser and ST aim at the current speed but at least a tuned minimum (so the car pulls away from a standstill); the lattice extrapolates the current acceleration for about 1.5 s; DWA has no target and simply rewards driving faster, up to 50 km/h. All but DWA slow down in curves to keep lateral acceleration comfortable.</p>
+  </div>
+</div>
+
+
+<figure class="wide">
+  <a href="figures/methods_overview.png" target="_blank" rel="noopener"><img class="fig" src="figures/methods_overview.png" alt="Top: four paths from the reference line, A*, hybrid A* and RRT* on a street lined with parked cars. Bottom: lattice and optimiser leave the path and pass a slow car on the left, ST brakes behind it, DWA slows down; UniAD's own plan swerves late."></a>
+  <figcaption>One HUGSIM frame on a street lined with parked cars, replayed offline. The car ahead moves at 0.5 m/s, just too fast to count as standing, so the path sources (top) do not plan around it; it is left to the trajectory methods (bottom). The lattice and the optimiser leave the path and pass it on the left, ST, which cannot leave the path, brakes behind it, and DWA slows down. UniAD's own plan (dashed) swerves only at the end.</figcaption>
+</figure>
+
+</details>
+
+<h2>1 · HUGSIM: closed loop on UniAD's perception</h2>
+<p>HUGSIM renders camera images with Gaussian splatting from real drives (nuScenes, Waymo, PandaSet, KITTI-360), UniAD perceives them, and the plan drives the car through 436 scenarios in four difficulty tiers. A run ends at the first collision. The planners run with exactly the parameters tuned on nuScenes training scenes, copied over unchanged, with no tuning or selection on HUGSIM.</p>
+<div class="stats" id="hug-stats"></div>
+
+<h3>How does this compare to published results?</h3>
+<p>The best published result is TerraTransfer++ (arXiv 2610.30319): a camera policy distilled from a self-play driving policy, with no human demonstrations, at 54.7. Our two best planners (41.0 and 41.8) are well behind it, behind DriveZero-Scale (46.6, trained with 237K extra simulated scenes), and ahead of DriveZero (39.4) and the other published end-to-end models. The gap to UniAD is very different across papers: TerraTransfer++'s own UniAD run scores only 25.7, against 32.7 in the DriveZero paper and 32.0 in ours, so setups (simulator fixes, client) clearly differ.</p>
+<figure class="chart">
+  <div class="title">Published HUGSIM results vs ours</div>
+  <div class="subtitle">HD-Score ×100 per difficulty tier and average</div>
+  <div class="scroll-hint">Scroll the table sideways →</div>
+  <div class="table-scroll" id="t-pub"></div>
+  <figcaption>Indicative only. DriveZero rows as published (Table 6; HUGSIM version). TerraTransfer++ rows: its headline closed-loop HD-Score from Table 1, all 436 scenarios; it uses the logged route endpoint as its goal and, for domain adaptation, frames rendered offline from the HUGSIM reconstructions. Our perception (UniAD) was trained on nuScenes scenes that make up 14 of HUGSIM's 18 nuScenes scenes. LTF and VAD are omitted.</figcaption>
+</figure>
+
+<figure class="chart" id="fig-hug-grid">
+  <div class="title">All 16 planners on HUGSIM</div>
+  <div class="subtitle">HD-Score and, below it, the paired difference to UniAD's own planner (32.0) on the same scenarios (± standard error)</div>
+  <div class="scroll-hint">Scroll the table sideways →</div>
+  <div class="table-scroll" id="t-hug-grid"></div>
+  <figcaption>Stronger blue = higher score. * 435 scenarios (one simulator crash). Nine of sixteen beat UniAD's planner. The two best pair the optimiser with hybrid A* or RRT*; the ST planners, which cannot leave the path, are worst.</figcaption>
+</figure>
+
+<details class="deep">
+<summary><strong>More HUGSIM results</strong> (by difficulty, sub-scores)</summary>
+<figure class="chart" id="fig-hug-tier">
+  <div class="title">By difficulty</div>
+  <div class="legend"><span style="--c:var(--series-1)">hybrid A* + optim</span><span style="--c:var(--series-2)">UniAD's own planner</span></div>
+  <div class="svg" id="c-hug-tier"></div>
+</figure>
+<figure class="chart" id="fig-hug-sub">
+  <div class="title">Sub-scores (plan-based, 0–1)</div>
+  <div class="legend"><span style="--c:var(--series-1)">hybrid A* + optim</span><span style="--c:var(--series-2)">UniAD's own planner</span></div>
+  <div class="svg" id="c-hug-sub"></div>
+</figure>
+</details>
+
+<h3>Where UniAD crashes and the textbook planner does not</h3>
+<p>Same scenario, same perception model, two planners. Top row: UniAD's planner (orange, dashed path); bottom row: hybrid A* + optim (blue, solid path). Left: bird's-eye view from the simulator log, where thin dashed lines show the inserted car's path in each run; right: the front camera at three moments.</p>
+<div class="gallery" id="gallery">
+  <div class="tabs" role="tablist" aria-label="Example scenarios"></div>
+
+  <figure class="wide ex" data-label="Standing car">
+    <a href="figures/hugsim_ex_stopped.jpg" target="_blank" rel="noopener"><img class="fig" src="figures/hugsim_ex_stopped.jpg" alt="PandaSet 095: UniAD drives into a car standing in its lane after 4 s; hybrid A* plus optim moves into the lane on the left and passes it."></a>
+    <figcaption><strong>A car standing in the lane.</strong> UniAD's planner keeps driving and hits it after 4 s. For the path search the standing car is an obstacle, so the path moves into the next lane and passes it. Score 0.01 → 0.99.</figcaption>
+  </figure>
+  <figure class="wide ex" data-label="Oncoming car">
+    <a href="figures/hugsim_ex_oncoming.jpg" target="_blank" rel="noopener"><img class="fig" src="figures/hugsim_ex_oncoming.jpg" alt="PandaSet 021: a car drives towards the ego in its lane; UniAD collides head-on after 4 s; hybrid A* plus optim moves right and passes it."></a>
+    <figcaption><strong>A car coming towards the ego in its lane.</strong> Both planners move right, but UniAD's planner is faster and hits the car head-on after 4 s. The optimiser, checking the car's forecast at every step, arrives later and further right and passes. Score 0.03 → 0.96.</figcaption>
+  </figure>
+  <figure class="wide ex" data-label="Slow car ahead">
+    <a href="figures/hugsim_ex_slow.jpg" target="_blank" rel="noopener"><img class="fig" src="figures/hugsim_ex_slow.jpg" alt="Waymo: a car drives ahead at 2 m/s; UniAD closes in and rear-ends it after 6.75 s; hybrid A* plus optim follows it at a distance."></a>
+    <figcaption><strong>A slow car ahead (2 m/s).</strong> UniAD's planner closes the gap and rear-ends it after 6.75 s. The optimiser follows 4–10 m behind at the car's pace. Score 0.10 → 0.86.</figcaption>
+  </figure>
+  <figure class="wide ex" data-label="Car around the corner">
+    <a href="figures/hugsim_ex_corner.jpg" target="_blank" rel="noopener"><img class="fig" src="figures/hugsim_ex_corner.jpg" alt="nuScenes scene-0920: the route turns right; a car stands in the side street just past the corner; UniAD turns late and hits it; hybrid A* plus optim turns earlier and passes it."></a>
+    <figcaption><strong>A car standing just around a corner.</strong> UniAD's planner turns late and sharply into it (3.5 s). Hybrid A* has the car on its map, turns earlier and passes between corner and car. Score 0.11 → 0.95.</figcaption>
+  </figure>
+  <figure class="wide ex" data-label="Two cars">
+    <a href="figures/hugsim_ex_two.jpg" target="_blank" rel="noopener"><img class="fig" src="figures/hugsim_ex_two.jpg" alt="nuScenes scene-0166: UniAD swerves left around a standing car, stops in the opposite lane and is hit head-on by an oncoming car after 12.5 s; hybrid A* plus optim passes the standing car and makes room for the oncoming one."></a>
+    <figcaption><strong>A standing car and an oncoming car.</strong> UniAD's planner swerves around the standing car, stops beside it, shifted towards the opposite lane, and is hit head-on 6 s later. The textbook planner passes the standing car and makes room for the oncoming one. Score 0.17 → 0.99.</figcaption>
+  </figure>
+  <figure class="wide ex" data-label="Left turn">
+    <a href="figures/hugsim_ex_turn.jpg" target="_blank" rel="noopener"><img class="fig" src="figures/hugsim_ex_turn.jpg" alt="nuScenes scene-0041, no inserted cars: in a left turn UniAD enters fast, cuts the inside of the corner and hits the roadside after 7 s; hybrid A* plus optim slows down and follows the road around a wider arc."></a>
+    <figcaption><strong>A left turn with no other cars.</strong> UniAD's planner enters at over 6 m/s, cuts the corner and hits the roadside after 7 s. The textbook planner slows down and stays on the drivable area. Score 0.23 → 1.00.</figcaption>
+  </figure>
+</div>
+
+<h2>2 · nuScenes, open loop</h2>
+<p>Open loop, a planner's 3 s plan is compared with what the human driver did (L2 error, UniAD's metric, averaged over 1, 2 and 3 s). Our best open-loop planner, refline + lattice, is level with the best published camera-based methods that report this exact metric, and ahead of UniAD itself.</p>
+<div class="tabset">
+  <div class="tabs" role="tablist" aria-label="nuScenes results"></div>
+  <section class="tabpanel" data-label="Compared with the literature">
+    <figure class="chart" id="fig-nusc-lit">
+      <div class="title">L2 error to the expert trajectory (lower is better)</div>
+      <div class="subtitle">nuScenes val, UniAD metric, average of 1/2/3 s</div>
+      <div class="legend"><span style="--c:var(--series-1)">Ours (refline + lattice)</span><span style="--c:var(--series-2)">UniAD</span><span style="--c:var(--ref-bar)">Published methods</span></div>
+      <div class="svg" id="c-nusc-lit"></div>
+      <figcaption>Published values as reported (VAD: re-run under UniAD's protocol by PARA-Drive); * metric inferred, not stated. Unlike most of these models, our planners use the ego's measured speed directly, which is known to help open-loop L2.</figcaption>
+    </figure>
+  </section>
+  <section class="tabpanel" data-label="Our 16 planners">
+    <figure class="chart" id="fig-l2">
+      <div class="title">L2 error to the expert trajectory (lower is better)</div>
+      <div class="subtitle">nuScenes val, 6019 frames, UniAD metric, average of 1/2/3 s</div>
+      <div class="legend"><span style="--c:var(--series-1)">Textbook planner on UniAD perception</span><span style="--c:var(--series-2)">UniAD</span><span style="--c:var(--ref-bar)">Constant velocity</span></div>
+      <div class="svg" id="c-l2"></div>
+    </figure>
+  </section>
+</div>
+
+<h2>3 · nuPlan: closed loop with perfect perception</h2>
+<p>nuPlan gives every planner ground-truth boxes and the map route (the reference line becomes the route's lane centreline, "route" below). Our best planner here, route + lattice, is behind the strongest published planners on Val14 but second on Test14-hard with reactive agents.</p>
+<div class="tabset">
+  <div class="tabs" role="tablist" aria-label="nuPlan results"></div>
+  <section class="tabpanel" data-label="Compared with the literature">
+    <figure class="chart">
+      <div class="title">nuPlan closed-loop score (higher is better)</div>
+      <div class="subtitle">Non-reactive / reactive agents, sorted by Test14-hard with reactive agents</div>
+      <div class="scroll-hint">Scroll the table sideways →</div>
+      <div class="table-scroll" id="t-nuplan-lit"></div>
+      <figcaption>Published rows from the Diffusion Planner paper (ICLR 2025, Table 1). Our PDM-Closed re-run matches its published scores. Test14-hard was built from PDM-Closed's failures, so it is biased against PDM-Closed.</figcaption>
+    </figure>
+  </section>
+  <section class="tabpanel" data-label="Our 16 planners">
+    <figure class="chart">
+      <div class="title">All nuPlan benchmarks</div>
+      <div class="subtitle">Non-reactive / reactive agents; interPlan is reactive only. Sorted by Test14-hard with reactive agents; best value per column in bold.</div>
+      <div class="scroll-hint">Scroll the table sideways →</div>
+      <div class="table-scroll" id="t-nuplan"></div>
+    </figure>
+  </section>
+</div>
+
+<h2>Takeaways</h2>
+<ul>
+  <li>Textbook planners are not as bad as their reputation: on the same learned perception, the best of them beat UniAD's learned planner in closed loop, and the perception is often good enough for a planner that uses it explicitly.</li>
+  <li>Not every combination works: seven of the sixteen are worse than UniAD, and the ST planners, which cannot leave the path, are the weakest family.</li>
+</ul>
+
+<h2 id="cite">Citation</h2>
+<p>If you use these results, please cite:</p>
+<div class="bib">
+  <button type="button" class="copy" id="copyBib">Copy</button>
+<pre id="bibtex">@misc{look2026textbook,
+  author       = {Look, Andreas},
+  title        = {Old-School Planners Drive (Sometimes) Better
+                  Than Learned Ones},
+  year         = {2026},
+  month        = nov,
+  howpublished = {Research blog post},
+  note         = {Classical path and trajectory planners on frozen
+                  UniAD perception, evaluated on nuScenes, nuPlan
+                  and HUGSIM}
+}</pre>
+</div>
+
+<footer>
+  Code and frozen configurations: link TBD.
+</footer>
+</div>
+
+<script src="assets/data.js"></script>
+<script src="assets/charts.js"></script>
+<script>
+(function () {
+  const D = window.BLOG_DATA;
+
+  // copy the BibTeX entry
+  const cb = document.getElementById("copyBib");
+  cb.addEventListener("click", async () => {
+    const txt = document.getElementById("bibtex").textContent;
+    try { await navigator.clipboard.writeText(txt); cb.textContent = "Copied"; }
+    catch (e) {
+      const r = document.createRange(); r.selectNodeContents(document.getElementById("bibtex"));
+      const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); cb.textContent = "Selected, press Ctrl+C";
+    }
+    setTimeout(() => { cb.textContent = "Copy"; }, 2000);
+  });
+
+  // theme toggle (viewer choice wins both ways over the OS setting)
+  const btn = document.getElementById("themeBtn");
+  const isDark = () => document.documentElement.dataset.theme
+    ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  const label = () => { btn.textContent = isDark() ? "Light mode" : "Dark mode"; };
+  label();
+  btn.addEventListener("click", () => {
+    const t = isDark() ? "light" : "dark";
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem("theme", t); } catch (e) {}
+    label(); document.dispatchEvent(new Event("themechange"));
+  });
+
+  // nuScenes
+  const kind = (r) => (r.ref ? (/constant/i.test(r.name) ? "base" : "e2e") : "ours");
+  Charts.hbar(document.getElementById("c-l2"),
+    D.nuscenes_l2.map((r) => ({ name: r.name, value: r.l2, kind: kind(r) })),
+    { fmt: (v) => v.toFixed(2) + " m", valueLabel: "L2 avg", min: 0, max: 1.6, ticks: [0, 0.5, 1.0, 1.5], tickFmt: (t) => t.toFixed(1) + " m",
+      aria: "Bar chart of L2 error per planner" });
+
+  // generic tab sets (each .tabset: buttons built from its .tabpanel sections; without JS all panels show)
+  document.querySelectorAll(".tabset").forEach((ts, n) => {
+    const panels = [...ts.querySelectorAll(":scope > .tabpanel")], bar = ts.querySelector(":scope > .tabs");
+    const show = (k) => {
+      panels.forEach((p, i) => { p.hidden = i !== k; });
+      [...bar.children].forEach((b, i) => { b.setAttribute("aria-selected", String(i === k)); b.tabIndex = i === k ? 0 : -1; });
+    };
+    panels.forEach((p, i) => {
+      p.setAttribute("role", "tabpanel"); p.id = `ts${n}-p${i}`; p.setAttribute("aria-labelledby", `ts${n}-t${i}`);
+      const b = document.createElement("button");
+      b.type = "button"; b.setAttribute("role", "tab"); b.id = `ts${n}-t${i}`; b.setAttribute("aria-controls", p.id);
+      b.textContent = p.dataset.label;
+      b.addEventListener("click", () => show(i));
+      b.addEventListener("keydown", (e) => {
+        const k = e.key === "ArrowRight" ? (i + 1) % panels.length : e.key === "ArrowLeft" ? (i + panels.length - 1) % panels.length : null;
+        if (k !== null) { e.preventDefault(); show(k); bar.children[k].focus(); }
+      });
+      bar.appendChild(b);
+    });
+    show(0);
+  });
+
+  // nuScenes literature as bar chart
+  Charts.hbar(document.getElementById("c-nusc-lit"),
+    D.nuscenes_lit.map((r) => ({ name: r.name, value: r.l2, kind: r.ours ? "ours" : /UniAD \(our eval|UniAD \(paper\)/.test(r.name) ? "e2e" : "base" })),
+    { fmt: (v) => v.toFixed(2) + " m", valueLabel: "L2 avg", min: 0, max: 1.2, ticks: [0, 0.5, 1.0], tickFmt: (t) => t.toFixed(1) + " m",
+      aria: "Bar chart of nuScenes L2 for published methods and ours" });
+
+  // nuPlan literature table
+  {
+    const L = D.nuplan_lit, f = (v) => v.toFixed(1), ord = [1, 0, 2];
+    const best = ord.map((c) => [0, 1].map((m) => Math.max(...L.rows.map((r) => r.v[c][m]))));
+    const cellL = (r, c, k) => [0, 1].map((m) => { const t = f(r.v[c][m]); return r.v[c][m] === best[k][m] ? `<strong>${t}</strong>` : t; }).join(" / ");
+    document.getElementById("t-nuplan-lit").innerHTML =
+      `<table><thead><tr><th>Planner</th><th>Type</th>${ord.map((c) => `<th>${L.columns[c]}</th>`).join("")}</tr></thead><tbody>` +
+      [...L.rows].sort((x, y) => y.v[1][1] - x.v[1][1]).map((r) =>
+        `<tr class="${r.ours ? "ours" : ""}"><td>${r.ours ? `<strong>${r.name}</strong>` : r.name}</td><td>${r.type}</td>${ord.map((c, k) => `<td>${cellL(r, c, k)}</td>`).join("")}</tr>`).join("") +
+      "</tbody></table>";
+  }
+
+  // nuPlan
+  const N = D.nuplan;
+
+  const f1 = (v) => v == null ? "–" : v.toFixed(1);
+  const sg = (v) => v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "±") + Math.abs(v).toFixed(1);
+  const first = (v) => Array.isArray(v) ? v[0] : v;
+  {
+    const ord = [1, 0, 2, 3, 4], val = (v, m) => (Array.isArray(v) ? v[m] : v);
+    const rows = [...N.rows].sort((a, b) => b.v1[1][1] - a.v1[1][1]);
+    const best = ord.map((c) => [0, 1].map((m) => Math.max(...rows.map((r) => val(r.v1[c], m)))));
+    const cell = (v, k, bold) => {
+      if (!Array.isArray(v)) return `<td>${bold && v === best[k][0] ? `<strong>${f1(v)}</strong>` : f1(v)}</td>`;
+      return `<td>${[0, 1].map((m) => (bold && v[m] === best[k][m] ? `<strong>${f1(v[m])}</strong>` : f1(v[m]))).join(" / ")}</td>`;
+    };
+    document.getElementById("t-nuplan").innerHTML =
+      `<table><thead><tr><th>Planner</th>${ord.map((c) => `<th>${N.columns[c]}</th>`).join("")}</tr></thead><tbody>` +
+      `<tr class="ref"><td>${N.ref.name}</td>${ord.map((c, k) => cell(N.ref.v[c], k, false)).join("")}</tr>` +
+      rows.map((r) => `<tr><td>${r.name}</td>${ord.map((c, k) => cell(r.v1[c], k, true)).join("")}</tr>`).join("") +
+      "</tbody></table>";
+  }
+
+  // HUGSIM
+  const H = D.hugsim, U = H.uniad, best = H.runs[0];
+  document.getElementById("hug-stats").innerHTML =
+    `<div class="stat"><div class="v">${best.hd.toFixed(1)}</div><div class="l">HD-Score, ${best.name}</div></div>` +
+    `<div class="stat"><div class="v">${U.hd.toFixed(1)}</div><div class="l">HD-Score, UniAD's own planner</div></div>` +
+    `<div class="stat"><div class="v">${best.paired}</div><div class="l">paired difference, ${best.n} scenarios</div></div>`;
+  // 4 x 4 grid: path source x trajectory method
+  const SRC = ["refline", "A*", "hybrid A*", "RRT*"], TRJ = ["lattice", "optim", "ST", "DWA"];
+  const byName = {}; H.runs.forEach((r) => { byName[r.name] = r; });
+  const lo = 25, hi = 41;
+  const cellHtml = (r) => {
+    if (!r) return `<td class="gcell">–</td>`;
+    const a = Math.max(0, Math.min(1, (r.hd - lo) / (hi - lo)));
+    const top = Math.max(...H.runs.map((x) => x.hd)) === r.hd;
+    return `<td class="gcell" style="background: color-mix(in srgb, var(--series-1) ${Math.round(a * 46)}%, transparent)">` +
+      `<span class="g-v">${top ? "<strong>" : ""}${r.hd.toFixed(1)}${r.partial ? " *" : ""}${top ? "</strong>" : ""}</span>` +
+      `<span class="g-d">${r.paired || ""}</span>` + `</td>`;
+  };
+  document.getElementById("t-hug-grid").innerHTML =
+    `<table class="grid"><thead><tr><th>Path ↓ / trajectory →</th>${TRJ.map((t) => `<th>${t}</th>`).join("")}</tr></thead><tbody>` +
+    SRC.map((s) => `<tr><th scope="row">${s}</th>${TRJ.map((t) => cellHtml(byName[`${s} + ${t}`])).join("")}</tr>`).join("") +
+    `</tbody></table>`;
+
+  // example gallery: tabs (without JS every example is shown)
+  const gal = document.getElementById("gallery"), exs = [...gal.querySelectorAll("figure.ex")], tabs = gal.querySelector(".tabs");
+  const show = (k) => {
+    exs.forEach((f, i) => { f.hidden = i !== k; f.setAttribute("role", "tabpanel"); f.id = `ex-panel-${i}`; f.setAttribute("aria-labelledby", `ex-tab-${i}`); });
+    [...tabs.children].forEach((b, i) => { b.setAttribute("aria-selected", String(i === k)); b.tabIndex = i === k ? 0 : -1; });
+  };
+  exs.forEach((f, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.setAttribute("role", "tab"); b.id = `ex-tab-${i}`; b.setAttribute("aria-controls", `ex-panel-${i}`); b.textContent = `${i + 1} · ${f.dataset.label}`;
+    b.addEventListener("click", () => show(i));
+    b.addEventListener("keydown", (e) => {
+      let k = null;
+      if (e.key === "ArrowRight") k = (i + 1) % exs.length;
+      else if (e.key === "ArrowLeft") k = (i + exs.length - 1) % exs.length;
+      else if (e.key === "Home") k = 0;
+      else if (e.key === "End") k = exs.length - 1;
+      if (k !== null) { e.preventDefault(); show(k); tabs.children[k].focus(); }
+    });
+    tabs.appendChild(b);
+  });
+  show(0);
+  const tiers = ["Easy", "Medium", "Hard", "Extreme"];
+  Charts.grouped(document.getElementById("c-hug-tier"),
+    tiers.map((t, i) => ({ tier: t, ours: best.tiers[i], uniad: U.tiers[i] })),
+    [{ key: "ours", label: best.name, var: "--series-1" }, { key: "uniad", label: U.name, var: "--series-2" }],
+    { catKey: "tier", catLabel: "Difficulty", fmt: (v) => v.toFixed(1), max: 80, aria: "HD-Score by difficulty tier" });
+  const subs = [["No collision", "nc"], ["Drivable area", "dac"], ["Time to collision", "ttc"], ["Comfort", "com"], ["Route completion", "rc"]];
+  Charts.grouped(document.getElementById("c-hug-sub"),
+    subs.map(([m, k]) => ({ metric: m, ours: best[k], uniad: U[k] })),
+    [{ key: "ours", label: best.name, var: "--series-1" }, { key: "uniad", label: U.name, var: "--series-2" }],
+    { catKey: "metric", catLabel: "Sub-score", fmt: (v) => v.toFixed(2), max: 1, aria: "HUGSIM sub-scores" });
+
+  // published comparison
+  const pubRows = H.published.map((p) => ({ name: p.name, tiers: p.tiers, hd: p.hd, ours: false }))
+    .concat([best, H.runs[1]].map((r) => ({ name: r.name + " (ours)", tiers: r.tiers, hd: r.hd, ours: true })))
+    .concat([{ name: "UniAD (our run)", tiers: U.tiers, hd: U.hd, ours: true }])
+    .sort((a, b) => b.hd - a.hd);
+  const pubHtml = pubRows.map((r) => `<tr class="${r.ours ? "" : "ref"}"><td>${r.ours && r.name.includes("(ours)") ? `<strong>${r.name}</strong>` : r.name}</td>${r.tiers.map((v) => `<td>${v.toFixed(1)}</td>`).join("")}<td>${r.ours && r.name.includes("(ours)") ? `<strong>${r.hd.toFixed(1)}</strong>` : r.hd.toFixed(1)}</td></tr>`).join("");
+  document.getElementById("t-pub").innerHTML =
+    `<table><thead><tr><th>Method</th>${tiers.map((t) => `<th>${t}</th>`).join("")}<th>Average</th></tr></thead><tbody>${pubHtml}</tbody></table>` +
+    `<p class="note">Italic: published in the DriveZero paper.</p>`;
+})();
+</script>
+</body>
+</html>
