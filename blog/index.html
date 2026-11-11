@@ -10,164 +10,10 @@
     <meta property="og:description" content="Research blog on autonomous driving, motion planning and machine learning.">
     <meta property="og:type" content="website">
 
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 
-    <style>
-        :root {
-            --bg: #ffffff;
-            --text: #1d1d1f;
-            --secondary: #86868b;
-            --accent: #0066cc;
-            --border: #d2d2d7;
-            --hover-bg: #f5f5f7;
-        }
-
-        body {
-            font-family: 'Inter', -apple-system, sans-serif;
-            background-color: var(--bg);
-            color: var(--text);
-            margin: 0;
-            line-height: 1.6;
-            -webkit-font-smoothing: antialiased;
-        }
-
-        /* NAVIGATION (same as homepage) */
-        nav {
-            position: sticky;
-            top: 0;
-            background: rgba(255, 255, 255, 0.85);
-            backdrop-filter: blur(12px);
-            -webkit-backdrop-filter: blur(12px);
-            z-index: 100;
-            border-bottom: 1px solid var(--border);
-            padding: 14px 0;
-        }
-        .nav-content {
-            max-width: 850px;
-            margin: 0 auto;
-            padding: 0 24px;
-            display: flex;
-            align-items: center;
-        }
-        .nav-name {
-            font-size: 0.95rem;
-            font-weight: 600;
-            color: var(--text);
-            text-decoration: none;
-            margin-right: auto;
-            letter-spacing: -0.01em;
-        }
-        .nav-links { display: flex; gap: 24px; align-items: center; }
-        nav a.nav-link {
-            text-decoration: none;
-            color: var(--secondary);
-            font-size: 0.9rem;
-            font-weight: 500;
-            transition: color 0.2s;
-            position: relative;
-            padding-bottom: 2px;
-        }
-        nav a.nav-link::after {
-            content: '';
-            position: absolute;
-            bottom: -2px; left: 0; right: 0;
-            height: 2px;
-            background: var(--accent);
-            transform: scaleX(0);
-            transition: transform 0.2s;
-            border-radius: 1px;
-        }
-        nav a.nav-link:hover, nav a.nav-link.active { color: var(--text); }
-        nav a.nav-link.active::after { transform: scaleX(1); }
-
-        /* LAYOUT */
-        .container {
-            max-width: 850px;
-            margin: 0 auto;
-            padding: 60px 24px 80px 24px;
-        }
-        h1 {
-            font-size: 2.2rem;
-            margin: 0 0 6px 0;
-            font-weight: 600;
-            letter-spacing: -0.02em;
-        }
-        .subtitle {
-            color: var(--secondary);
-            margin: 0 0 48px 0;
-        }
-
-        /* POST LIST */
-        a.post-row {
-            display: flex;
-            gap: 22px;
-            align-items: flex-start;
-            padding: 12px;
-            margin: 0 0 24px -12px;
-            border-radius: 10px;
-            text-decoration: none;
-            color: inherit;
-            transition: background-color 0.2s;
-        }
-        a.post-row:hover { background-color: var(--hover-bg); }
-        .post-preview {
-            width: 175px;
-            height: 108px;
-            object-fit: cover;
-            border-radius: 6px;
-            border: 1px solid var(--border);
-            flex-shrink: 0;
-            background-color: #fcfcfc;
-            transition: transform 0.3s ease, box-shadow 0.3s ease;
-        }
-        a.post-row:hover .post-preview {
-            transform: scale(1.03);
-            box-shadow: 0 4px 14px rgba(0,0,0,0.09);
-        }
-        .post-content { flex: 1; min-width: 0; }
-        .post-title {
-            font-weight: 600;
-            font-size: 1.1rem;
-            line-height: 1.4;
-            display: block;
-            margin-bottom: 4px;
-        }
-        a.post-row:hover .post-title { color: var(--accent); }
-        .post-meta {
-            font-size: 0.85rem;
-            color: var(--secondary);
-            display: block;
-            margin-bottom: 6px;
-        }
-        .post-summary {
-            font-size: 0.93rem;
-            color: #424245;
-            margin: 0;
-        }
-
-        /* FOOTER */
-        footer {
-            border-top: 1px solid #f0f0f0;
-            padding-top: 30px;
-            margin-top: 80px;
-            display: flex;
-            justify-content: space-between;
-            flex-wrap: wrap;
-            gap: 12px;
-        }
-        footer p { color: var(--secondary); font-size: 0.8rem; margin: 0; }
-        footer a { color: var(--secondary); }
-
-        @media (max-width: 650px) {
-            .container { padding-top: 30px; }
-            .nav-name { display: none; }
-            .nav-links { gap: 16px; flex-wrap: wrap; }
-            a.post-row { flex-direction: column; gap: 12px; margin-left: 0; padding: 8px 0; }
-            .post-preview { width: 100%; height: auto; max-width: 280px; }
-            footer { flex-direction: column; text-align: center; }
-        }
-    </style>
+    <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body>
 
@@ -179,17 +25,18 @@
             <a href="../index.html#publications" class="nav-link">Publications</a>
             <a href="index.html" class="nav-link active">Blog</a>
             <a href="https://scholar.google.com/citations?user=3A6LKtAAAAAJ&hl=de" target="_blank" class="nav-link">
-                Scholar <i class="fas fa-external-link-alt" style="font-size: 0.65rem; margin-left: 2px;"></i>
+                Scholar <i class="fas fa-external-link-alt ext"></i>
             </a>
-            <a href="https://coburg-as-lab.github.io/" target="_blank" class="nav-link" style="color: var(--accent); font-weight: 600;">
-                Lab <i class="fas fa-external-link-alt" style="font-size: 0.65rem; margin-left: 2px;"></i>
+            <a href="https://coburg-as-lab.github.io/" target="_blank" class="nav-link lab">
+                Lab <i class="fas fa-external-link-alt ext"></i>
             </a>
         </div>
     </div>
 </nav>
 
 <div class="container">
-    <h1>Blog</h1>
+    <span class="eyebrow">Research notes</span>
+    <h1 class="page-title">Blog</h1>
     <p class="subtitle">Notes and experiments on autonomous driving, planning and learning.</p>
 
     <a class="post-row" href="classical-planners/index.html">
@@ -198,6 +45,7 @@
             <span class="post-title">Old-School Planners Drive (Sometimes) Better Than Learned Ones</span>
             <span class="post-meta">November 2026</span>
             <p class="post-summary">We kept UniAD's learned perception, swapped its learned planner for sixteen textbook planners, and drove them closed loop in HUGSIM and nuPlan and open loop on nuScenes. On HUGSIM, the best one scores 41.8 against 32.0 for UniAD's own planner.</p>
+            <span class="read-more">Read the post →</span>
         </div>
     </a>
 
