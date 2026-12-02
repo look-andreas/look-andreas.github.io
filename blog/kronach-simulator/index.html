@@ -7,6 +7,10 @@
 <meta name="description" content="A 3D driving simulator of Kronach that runs entirely in the browser. Watch 64 cars driven by a reinforcement-learning policy, or take the wheel and join them.">
 <meta name="author" content="Andreas Look">
 <link rel="stylesheet" href="../classical-planners/assets/style.css">
+<style>
+  .sources th, .sources td { text-align: left; vertical-align: top; white-space: normal; }
+  .sources th:last-child, .sources td:last-child { white-space: nowrap; }
+</style>
 <script>
   try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
 </script>
@@ -27,11 +31,24 @@
   <a href="../../kronach/"><img class="fig" src="figures/kronach.jpg" width="1280" height="720" style="height:auto" alt="A car driving between half-timbered houses in the simulated town of Kronach"></a>
 </figure>
 
-<p>The simulator covers about 1.2 km × 0.4 km of lower Kronach, home of Hochschule Coburg's Lucas-Cranach-Campus: the railway station, the bridges over the Haßlach and Kronach rivers, and the streets east of them. Roads come from OpenStreetMap; 3D buildings and aerial photos come from the Bavarian surveying administration.</p>
+<p>The simulator covers about 1.2 km × 0.4 km of lower Kronach, home of Hochschule Coburg's Lucas-Cranach-Campus: the railway station, the bridges over the Haßlach and Kronach rivers, and the streets east of them.</p>
 
-<p>Every AI car is driven by a PufferDrive policy, a neural network trained with reinforcement learning by driving against copies of itself. It never saw Kronach during training. Five times per second it chooses steering and acceleration from nearby lanes, road edges, other cars, traffic lights and its next waypoints, without camera images. A thin rule layer covers situations the policy rarely meets, such as passing a stuck car. The simulation, the network and the 3D graphics all run on your own device.</p>
+<p>Every AI car is driven by a PufferDrive policy, a neural network trained with reinforcement learning by driving against copies of itself. It never saw Kronach during training. Five times per second it chooses steering and acceleration from nearby lanes, road edges, other cars, traffic lights and its next waypoints, without camera images. The simulation, the network and the 3D graphics all run on your own device.</p>
 
-<p>Press <code>M</code> to get in or out of your car, <code>W</code> <code>A</code> <code>S</code> <code>D</code> to drive, <code>C</code> to change the camera and <code>H</code> for help. Touch and gamepad work too. On a slower computer, try the <a href="../../kronach/?q=low&amp;agents=24">lighter version</a>.</p>
+<p>Press <code>M</code> to get in or out of your car, <code>W</code> <code>A</code> <code>S</code> <code>D</code> to drive, <code>C</code> to change the camera and <code>H</code> for help.</p>
+
+<h2>Data sources</h2>
+<p>We downloaded the town data from these open sources:</p>
+<div class="table-scroll">
+<table class="sources">
+<thead><tr><th>What</th><th>Source</th><th>Licence</th></tr></thead>
+<tbody>
+<tr><td>Roads and lanes, railway, rivers, walls, landmarks, footpaths, car parks</td><td><a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors</td><td><a href="https://opendatacommons.org/licenses/odbl/">ODbL</a></td></tr>
+<tr><td>3D buildings (LoD2 models; OSM footprints where LoD2 is missing)</td><td>Bayerische Vermessungsverwaltung, <a href="https://www.geodaten.bayern.de">geodaten.bayern.de</a></td><td><a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></td></tr>
+<tr><td>Aerial photos for ground and roofs (DOP20, 20 cm per pixel)</td><td>Bayerische Vermessungsverwaltung, <a href="https://www.geodaten.bayern.de">geodaten.bayern.de</a></td><td><a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></td></tr>
+</tbody>
+</table>
+</div>
 
 <footer>Map: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL) · Buildings (LoD2) and aerial photos (DOP20): © Bayerische Vermessungsverwaltung – <a href="https://www.geodaten.bayern.de">www.geodaten.bayern.de</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)</footer>
 </div>
