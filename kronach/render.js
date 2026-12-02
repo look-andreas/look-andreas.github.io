@@ -306,8 +306,8 @@ export class Look {
     this.envScene.add(this.envGround);
     this.pmrem = new THREE.PMREMGenerator(app.renderer);
     const params = Look.params();
-    this.quality = params.quality || Look.startQuality(app.renderer);
-    this.auto = !params.quality;
+    this.quality = "low";   // the public site serves only the light version
+    this.auto = false;
     this.upgrades = 0;
     this.buildRain();
     this.buildSnow();

@@ -3003,13 +3003,12 @@ class App {
       ["T", "time of day: day · golden hour · night"],
       ["L", "landmark tour of the town's sights"],
       ["5", "cinema: self-running shots (chase, roadside, drone, flyover, train), panels hidden"],
-      ["Q", "graphics: auto · high · medium · low (auto lowers resolution / effects to keep it fluid)"],
       ["V", "weather: dry · rain (wet roads, puddles, overcast) · snow (white roofs and ground, falling flakes)"],
       ["G", "city decor on / off"],
       ["K", "engine / tyre sound on / off (while driving)"],
       ["Y", "aerial photo on roads, roofs and ground on / off"],
       ["H", "hide this help"],
-      ["URL", "?agents=24 fewer cars (slow CPU) · ?q=low graphics · ?tod=night · ?weather=snow · ?policy=seed2000 / seed3000 (other release seeds) · ?exact float policy (default: 16-bit, 2x faster)"],
+      ["URL", "?tod=night · ?weather=snow · ?policy=seed2000 / seed3000 (other release seeds) · ?exact float policy (default: 16-bit, 2x faster)"],
     ];
     const help = document.getElementById("help");
     help.innerHTML = rows.map(([k, v]) => `<div class="row"><span><kbd>${k}</kbd></span><span>${v}</span></div>`).join("");
@@ -3697,7 +3696,6 @@ class App {
     else if (key === "v") showToast(`weather: ${this.look.cycleWeather()}`);
     else if (key === "y" && this.hasOrtho) { this.showOrtho = !(this.showOrtho ?? true); ORTHO.weight.value = this.showOrtho ? 1 : 0; showToast(this.showOrtho ? "aerial photo on" : "aerial photo off (procedural)"); }
     else if (key === "k") { this.soundOn = !(this.soundOn ?? true); this.sound?.setEnabled(this.soundOn); showToast(this.soundOn ? "sound on" : "sound off"); }
-    else if (key === "q" && !this.manualDrive) showToast(`graphics: ${this.look.cycleQuality()}`);
     else if (key === "g") { this.showCity = !this.showCity; this.cityGroup.visible = this.showCity; if (this.walkerGroup) this.walkerGroup.visible = this.showCity; showToast(this.showCity ? "city on" : "city off (roads only)"); }
     else if (key === "tab") {
       e.preventDefault();
