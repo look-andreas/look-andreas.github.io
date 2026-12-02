@@ -1,0 +1,121 @@
+:root {
+  --panel: rgba(16, 20, 26, 0.82);
+  --panel-border: rgba(255, 255, 255, 0.08);
+  --text: #e8ecf1;
+  --muted: #8b96a5;
+  --accent: #ff9f1c;
+  --ok: #5fd068;
+  --bad: #ff5a5f;
+  --warn: #ffd23f;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0d1117; color: var(--text);
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+#app { position: fixed; inset: 0; }
+canvas.view { display: block; width: 100%; height: 100%; outline: none; }
+.panel { position: absolute; background: var(--panel); border: 1px solid var(--panel-border); border-radius: 10px;
+  padding: 10px 12px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+#hud { top: 12px; left: 12px; width: 300px; }
+#hud h1 { font-size: 13px; margin: 0 0 6px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+#hud .title { display: flex; justify-content: space-between; align-items: baseline; }
+#hud .badge { font: 11px var(--mono); padding: 1px 6px; border-radius: 6px; background: rgba(255,255,255,0.08); }
+#hud .badge.live { color: var(--ok); }
+#hud .badge.paused { color: var(--warn); }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font: 12px var(--mono); }
+.kv .k { color: var(--muted); }
+.kv .v { text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.section { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--panel-border); }
+.speed { font: 600 30px var(--mono); }
+.speed small { font-size: 12px; color: var(--muted); margin-left: 4px; }
+.grid { display: grid; gap: 2px; margin-top: 4px; }
+.grid .cell { height: 20px; border-radius: 3px; font: 10px var(--mono); display: flex; align-items: center; justify-content: center;
+  color: rgba(255,255,255,0.85); background: rgba(255,159,28,0.05); border: 1px solid transparent; }
+.grid .cell.chosen { border-color: #fff; }
+.grid .lab { font: 10px var(--mono); color: var(--muted); display: flex; align-items: center; justify-content: center; }
+.flags span { display: inline-block; margin: 2px 4px 0 0; padding: 0 6px; border-radius: 5px; font: 11px var(--mono); background: rgba(255,255,255,0.06); color: var(--muted); }
+.flags span.on { background: var(--bad); color: #fff; }
+.flags span.goal.on { background: var(--ok); }
+#help { right: 12px; top: 12px; width: 330px; font-size: 12px; }
+#help .row span:first-child { white-space: nowrap; }
+#help kbd { font: 11px var(--mono); background: rgba(255,255,255,0.1); border-radius: 4px; padding: 0 5px; margin-right: 6px; }
+#help .row { display: flex; justify-content: space-between; margin: 2px 0; }
+#help .row span:last-child { color: var(--muted); }
+#minimap { right: 12px; bottom: 12px; padding: 6px; }
+#minimap canvas { display: block; border-radius: 6px; }
+#timeline { left: 50%; transform: translateX(-50%); bottom: 12px; width: min(720px, 60vw); display: flex; align-items: center; gap: 10px; }
+#timeline input[type=range] { flex: 1; accent-color: var(--accent); }
+#timeline button, .btn { background: rgba(255,255,255,0.1); color: var(--text); border: 0; border-radius: 6px; padding: 4px 10px; font: 12px var(--mono); cursor: pointer; }
+#timeline button:hover, .btn:hover { background: rgba(255,255,255,0.18); }
+#banner { left: 50%; transform: translateX(-50%); top: 12px; max-width: 60vw; display: none; color: #fff; background: rgba(180, 40, 40, 0.92); }
+#toast { left: 50%; transform: translateX(-50%); top: 56px; display: none; font: 12px var(--mono); }
+#manualhint { left: 50%; transform: translateX(-50%); bottom: 64px; display: none; font: 12px var(--mono); color: var(--warn); }
+#loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); font: 14px var(--mono); }
+.hidden { display: none !important; }
+.muted { color: var(--muted); }
+.warnlist { color: var(--warn); font: 11px var(--mono); margin-top: 6px; }
+#attribution { position: fixed; left: 12px; bottom: 8px; font-size: 11px; color: rgba(255,255,255,0.85); text-shadow: 0 1px 2px rgba(0,0,0,0.8); pointer-events: auto; z-index: 5; }
+#attribution:empty { display: none; }
+#attribution a { color: inherit; }
+
+/* driving HUD (your car): speed, gear, rev bar */
+#driveHud { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: none; pointer-events: none;
+  min-width: 190px; padding: 10px 16px 9px; border-radius: 14px; background: rgba(12, 14, 18, 0.62); color: #f2f2f2;
+  backdrop-filter: blur(6px); font: 12px var(--mono, monospace); text-align: center; }
+#driveHud .speed { font: 600 38px/1 var(--sans, system-ui); letter-spacing: -1px; display: inline-block; }
+#driveHud .speed small { font: 11px var(--mono, monospace); margin-left: 4px; opacity: 0.7; }
+#driveHud .gear { display: inline-block; margin-left: 14px; min-width: 26px; padding: 3px 7px; border-radius: 6px;
+  background: rgba(255, 255, 255, 0.12); font: 600 18px/1.1 var(--mono, monospace); vertical-align: 8px; }
+#driveHud .revs { height: 5px; margin: 8px 0 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+#driveHud .revs div { height: 100%; width: 0; background: linear-gradient(90deg, #5fd38d, #f4d35e); transition: width 60ms linear; }
+#driveHud .revs div.red { background: linear-gradient(90deg, #f4d35e, #e4572e); }
+#driveHud .hint { opacity: 0.55; font-size: 10px; }
+/* cinema camera: panels out of the way, a black fade between shots */
+#cinemaFade { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 5; }
+body.cinema #hud, body.cinema #minimap, body.cinema #help { display: none; }
+/* on-screen buttons: a toolbar for everything a key does, and a drive pad on touch screens while driving */
+#toolbar { position: fixed; left: 50%; bottom: 30px; transform: translateX(-50%); display: flex; gap: 6px; z-index: 6; }
+#toolbar button, #drivepad button { font: 12px/1 system-ui, sans-serif; color: #e8ecf1; background: rgba(18, 22, 28, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 8px; padding: 7px 10px; cursor: pointer; backdrop-filter: blur(6px); }
+#toolbar button:hover { background: rgba(40, 48, 60, 0.85); }
+body.cinema #toolbar { opacity: 0.35; }
+body.cinema #toolbar:hover { opacity: 1; }
+#drivepad { display: none; position: fixed; inset: auto 0 64px 0; padding: 0 16px; justify-content: space-between; z-index: 6; pointer-events: none; }
+#drivepad > div { display: flex; gap: 10px; }
+#drivepad button { pointer-events: auto; width: 74px; height: 74px; font-size: 18px; touch-action: none; user-select: none; }
+#drivepad .gas { background: rgba(30, 90, 50, 0.75); } #drivepad .brake { background: rgba(110, 30, 30, 0.75); }
+#drivepad button.held { filter: brightness(1.6); }
+@media (pointer: coarse) { body.driving #drivepad { display: flex; } #toolbar button { padding: 10px 12px; } }
+body.driving #toolbar { top: 10px; bottom: auto; }
+/* small screens (phones): the telemetry panel and key hints make way for the view; minimap and credits shrink */
+@media (max-width: 760px), (max-height: 520px) {
+  #hud, #manualhint, #help { display: none !important; }
+  #minimap { transform: scale(0.6); transform-origin: bottom right; }
+  #toolbar { gap: 4px; bottom: 26px; } #toolbar button { padding: 8px 8px; font-size: 11px; }
+  #attribution { font-size: 8px; right: 12px; }
+}
+canvas { touch-action: none; }
+
+/* the info panel scrolls instead of running under the credits on short screens */
+#hud { max-height: calc(100vh - 70px); overflow-y: auto; }
+/* the help panel stops above the minimap and scrolls */
+#help { max-height: calc(100vh - 280px); overflow-y: auto; }
+
+/* visitor mode (default; key I or ?panels=1 shows the research panels): the HUD shrinks to the speed readout */
+body.simple #hud { width: auto; min-width: 150px; }
+body.simple #metaKv, body.simple #focusKv, body.simple #flags, body.simple #policySection, body.simple #fleetSection,
+body.simple #warnings, body.simple #hud .section .title { display: none; }
+body.simple #hud .section { border: 0; margin: 0; padding: 0; }
+#welcome { top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100vw - 32px)); padding: 20px 22px;
+  z-index: 20; font-size: 14px; line-height: 1.45; }
+#welcome.hidden { display: none; }
+#welcome h2 { margin: 0 0 8px; font-size: 19px; font-weight: 600; }
+#welcome p { margin: 0 0 14px; }
+#welcome .small { font-size: 12px; margin: 12px 0 0; }
+#welcome .choices { display: flex; gap: 8px; flex-wrap: wrap; }
+#welcome button { font: 14px/1 system-ui, sans-serif; color: #e8ecf1; background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 8px; padding: 10px 14px; cursor: pointer; }
+#welcome button.primary { background: #2f6fde; border-color: #2f6fde; }
+#welcome button:hover { filter: brightness(1.15); }
+body.cinema #welcome { display: none; }
+body.simple #manualhint { display: none !important; }   /* the drive dashboard carries the keys */
