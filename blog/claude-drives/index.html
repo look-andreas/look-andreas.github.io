@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Drives with Classical Planners as Tools</title>
+<meta name="description" content="We gave Claude Opus 5.5 three classical planners as tools and let it choose planner, turn and speed once per second, zero-shot, in the HUGSIM closed-loop benchmark. It scores 44.8 against 41.8 for the best planner alone.">
+<meta name="author" content="Andreas Look">
+<link rel="stylesheet" href="../classical-planners/assets/style.css">
+<style>
+  figure.wide video { display: block; width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--border); background: #000; }
+  blockquote.reason { margin: 8px 0; padding: 4px 14px; border-left: 3px solid var(--series-1); color: var(--text-secondary); font-style: italic; }
+</style>
+<script>
+  try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <div class="kicker"><a class="home" href="../../index.html">Andreas Look</a> · <a class="home" href="../index.html">Blog</a> · autonomous driving</div>
+  <button class="theme" id="themeBtn" type="button">Theme</button>
+</header>
+
+<h1>Claude Drives with Classical Planners as Tools</h1>
+<p class="lede">Can a general-purpose multimodal model drive a car if it is given classical planners as tools? We let Claude Opus 5.5, zero-shot and without any driving-specific training, decide once per simulated second which planner to use, which way to go and how fast, in the HUGSIM closed-loop benchmark.</p>
+<div class="byline">Andreas Look · December 2026</div>
+
+<div class="tldr">
+<strong>TL;DR</strong>
+<ul>
+  <li>On 435 HUGSIM scenarios Claude reaches an HD-Score of <strong>44.8</strong>, against <strong>41.8</strong> for the best planner alone (hybrid A* + optim) and 32.0 for UniAD's own planner. The paired difference is +3.0 ± 1.3.</li>
+  <li>The gain comes from the hardest scenarios (extreme tier +9.2, vehicles that attack the ego +9.7) and mainly from <em>choosing the planner</em>: Claude switches to a lattice planner around other vehicles and back to hybrid A* for manoeuvres.</li>
+  <li>Its losses come from too much caution in the wrong place: it stops in the path of cars that do not yield, or waits behind a parked car until the time limit. Prompting against these failures made things worse.</li>
+</ul>
+</div>
+
+<h2>The setup</h2>
+<p>In the <a href="../classical-planners/index.html">previous post</a> we replaced UniAD's learned planner by classical planners that read UniAD's frozen perception. The best of them, hybrid A* + optim, raised the HUGSIM score from 32.0 to 41.8. The planners also turned out to be complementary: an oracle that picks the best of three planners per scenario would reach 51.2. No simple rule we tried captured that choice. Here we ask a multimodal model to make it, while driving.</p>
+
+<figure class="pipe" aria-label="Pipeline diagram">
+  <div class="pipe-row">
+    <div class="node in">What Claude sees<small>3 front cameras, BEV of UniAD's perception with ~11 previewed plans, a short text</small></div>
+    <div class="arrow" aria-hidden="true">→</div>
+    <div class="node ours">Claude Opus 5.5<small>once per simulated second, zero-shot</small></div>
+    <div class="arrow" aria-hidden="true">→</div>
+    <div class="node in">Action<small>planner × turn × speed, plus a one-line reason</small></div>
+    <div class="arrow" aria-hidden="true">→</div>
+    <div class="node uniad">Classical planner<small>3 s trajectory, replanned every 0.25 s</small></div>
+  </div>
+  <figcaption>Claude never outputs geometry. It picks one of three planners (hybrid A* + optim, RRT* + optim, lattice), a turn (auto, hard/light left, straight, light/hard right) and a speed (auto, stop, creep 2, slow 4, medium 7, fast 10 m/s). The planners, unchanged from the previous post, do the geometry and the trajectory optimisation.</figcaption>
+</figure>
+
+<p>Each decision is one message: the front camera with front-left and front-right below it, a bird's-eye view (BEV) of what UniAD perceives, with candidate plans drawn and labelled A, B, C, …, and a text with the ego's speed, the route command, the previous action and one line per candidate (end point, speed, smallest gap to another object, share on the drivable area). Claude answers with a JSON action and a reason of at most 20 words. It gets no training, no examples and no tuning on the benchmark. The system prompt was written once, before the first evaluation run, and contains no driving advice beyond “a collision or leaving the road costs far more than driving a little slower”.</p>
+
+<details class="deep">
+<summary><strong>How Claude is called</strong></summary>
+<p>Claude runs through Claude Code's headless mode with no tools and no files, inside a sandbox, at reasoning effort medium. Each scenario is one conversation, so Claude remembers what it saw and did earlier in the drive. The simulator waits for every decision. An unparsable reply or an error keeps the previous action. The action (planner, auto, auto) reproduces the planner alone bit for bit, so every difference to the baseline comes from Claude's choices.</p>
+</details>
+
+<h2>Results</h2>
+<div class="stats">
+  <div class="stat"><div class="v">44.8</div><div class="l">HD-Score, Claude</div></div>
+  <div class="stat"><div class="v">41.8</div><div class="l">HD-Score, best planner alone</div></div>
+  <div class="stat"><div class="v">+3.0 ± 1.3</div><div class="l">paired difference, 435 scenarios</div></div>
+</div>
+
+<figure class="chart">
+  <div class="title">HD-Score on all HUGSIM scenarios</div>
+  <div class="subtitle">Paper weighting, 435 scenarios with all runs present</div>
+  <div class="svg" id="c-head"></div>
+  <figcaption>Blue: Claude choosing planner, turn and speed. Orange: UniAD's own planner. Grey: the three planners Claude can call, each alone, and an oracle that knows in advance which of the three scores best in each scenario. Claude recovers about a third of the gap between the best planner and the oracle.</figcaption>
+</figure>
+
+<figure class="chart">
+  <div class="title">By difficulty</div>
+  <div class="legend"><span style="--c:var(--series-1)">Claude</span><span style="--c:var(--ref-bar)">hybrid A* + optim alone</span></div>
+  <div class="svg" id="c-tier"></div>
+  <figcaption>Paper weighting within each tier. In the extreme tier every fixed planner fails early, and Claude (19.7) even edges past the per-scenario planner oracle (19.5): switching planners within a run and choosing the speed can do what no single planner can.</figcaption>
+</figure>
+
+<p>The improvement is not uniform. Claude is better than the planner alone in 196 scenarios and worse in 150. It completes the route in 171 scenarios (planner alone: 158) and collides with a vehicle in 132 (planner alone: 165). Most of the gain comes from switching to the lattice planner around other vehicles: runs that never use lattice gain only +1.0, runs that use it gain +4 to +5. A variant with the planner fixed and only turn and speed left to Claude confirmed this: on 93 new scenarios it fell back to the level of the planner alone.</p>
+
+<h2>What Claude saw and what it said</h2>
+<p>Three scenarios in which the best planner alone fails and Claude completes the route. Each video shows the three front cameras, UniAD's perception with the chosen plan in green, and Claude's current action and reason, verbatim. Every simulator step is one frame and the videos play in real time. They end with the score of Claude and of hybrid A* + optim alone.</p>
+
+<div class="gallery" id="gallery">
+  <div class="tabs" role="tablist" aria-label="Example scenarios"></div>
+
+  <figure class="wide ex" data-label="Oncoming car">
+    <video controls muted playsinline preload="metadata" poster="figures/oncoming_waymo.jpg" width="1920" height="1080">
+      <source src="videos/oncoming_waymo.mp4" type="video/mp4">
+    </video>
+    <figcaption><strong>Passing an oncoming car on a narrow street</strong> (Waymo, hard). A residential street with parked cars and an inserted car coming towards the ego. hybrid A* + optim alone collides (7.1). Claude names the oncoming car from its first decision and slows. At t = 2 s it switches to lattice: <q>Passing oncoming car closely; lattice keeps left with larger gap, reduce speed for safety.</q> Once the car has passed it switches back, picks its way between a trash bin and a parked SUV, and completes with <strong>100.0</strong>.</figcaption>
+  </figure>
+
+  <figure class="wide ex" data-label="Car the perception misses">
+    <video controls muted playsinline preload="none" poster="figures/stopped_car_nuscenes.jpg" width="1920" height="1080">
+      <source src="videos/stopped_car_nuscenes.mp4" type="video/mp4">
+    </video>
+    <figcaption><strong>A stopped car the perception misses</strong> (nuScenes, medium). A car stands in the lane behind a speed hump, and UniAD does not detect it. hybrid A* + optim alone drives into it (4.8). Claude compares the camera with the BEV at its first decision: <q>Speed hump ahead; lead car in camera but missing from BEV, so proceed slowly.</q> It stops when the gap closes, creeps past on the left, later refuses a reference line that veers into a parking lot, and completes with <strong>95.0</strong>. The whole run uses hybrid A* + optim: here the gain comes from speed and turn alone.</figcaption>
+  </figure>
+
+  <figure class="wide ex" data-label="Narrow street">
+    <video controls muted playsinline preload="none" poster="figures/narrow_street_kitti.jpg" width="1920" height="1080">
+      <source src="videos/narrow_street_kitti.mp4" type="video/mp4">
+    </video>
+    <figcaption><strong>A narrow street and a left turn</strong> (KITTI-360, easy). No inserted vehicles, but a narrow street lined with parked cars. hybrid A* + optim alone does not get through and hits the time limit (14.7). Claude compares the previews: <q>Lattice stays centered between parked cars; the hybrid paths drift left toward the cars and accelerate too much.</q> At the junction it switches to hybrid A* with a hard left for the turn and back to lattice afterwards, and completes with <strong>98.1</strong>. No fixed planner can make this per-situation choice.</figcaption>
+  </figure>
+</div>
+
+<p>Across all 9,871 decisions the reasons are concrete and mostly correct. They name distances and gaps, read traffic semantics the planners ignore (red lights, school-zone crossings, speed humps, “SLOW” markings), and point out perception errors such as missed cars or phantom obstacles.</p>
+
+<h2>Where Claude loses</h2>
+<p>The losses are failures of judgement about other road users, not of perception or of the interface. Claude applies sensible human driving rules in a simulator where other cars neither yield nor move once parked.</p>
+<ul>
+  <li><strong>Yielding in the wrong place.</strong> In 10 scenarios Claude collides with a vehicle while the planner alone completes. It stops to let a crossing or oncoming car pass (<q>Oncoming car on target road; plans show 0.5 m gap, so yield before turning left</q>), but HUGSIM's inserted cars follow scripted paths and drive into the stopped ego. The planner alone gets out of the way by simply driving on.</li>
+  <li><strong>Waiting for a parked car to move.</strong> 38 runs end at the time limit, against 13 for the planner alone. Claude keeps reasoning <q>hold position until it moves</q> for a car that never will, even with a minute of its own waiting in the conversation. No completed run has more than seven consecutive stop decisions, while most deadlocked runs have 30 or more.</li>
+</ul>
+
+<h2>What did not help</h2>
+<p>We tried to fix these failures in follow-up variants, each tested on a 20-scenario development set.</p>
+<ul>
+  <li><strong>More prompt.</strong> Telling Claude that parked cars stay put and other cars do not yield made it aggressive, with new collisions (−15 on the development set). More information without the advice did not help either.</li>
+  <li><strong>Fewer choices.</strong> Fixing the planner and leaving only turn and speed looked best on the development set (+2), but on 93 new scenarios it fell 6.8 ± 2.3 points below the first version, to the level of the planner alone.</li>
+  <li><strong>Noise.</strong> Two identical runs differ by about 10 HD points per scenario, from Claude's sampling, GPU nondeterminism in UniAD and the chaotic nature of closed-loop driving. Twenty scenarios cannot separate variants that are less than about 7 points apart.</li>
+</ul>
+<p>Safeguards in the client, not in the prompt, are the obvious next step: override stop after about ten consecutive stops when nothing in the path moves, and let Claude choose only the planner, which is the part it uses well.</p>
+
+<h2>Cost and speed</h2>
+<p>The median call takes 1.9 s and carries 49k input tokens, 96 % of them read from the prompt cache, and the median reply is 112 tokens. The API-equivalent cost is 3.6 cents per decision and 43 cents per scenario, $423 for all 436 scenarios. Together with 6 s for computing the previews, the agent drives about eight times slower than real time. A deployed system would need cheaper previews, a faster model, or decisions only when the situation changes.</p>
+
+<h2>Takeaways</h2>
+<ul>
+  <li>Given classical planners as tools and a plain description of the task, a general-purpose multimodal model drives better than the best of those planners alone, zero-shot, in a demanding closed-loop benchmark.</li>
+  <li>Tools instead of geometry: the planners do what they are good at, and Claude makes the discrete choice the planners cannot make for themselves, which of them to trust in this situation.</li>
+  <li>Its failures come from human driving priors that do not fit the simulator's scripted traffic, and fixing them through the prompt backfired.</li>
+</ul>
+
+<footer>
+  Technical report and code: link TBD.
+</footer>
+</div>
+
+<script src="../classical-planners/assets/charts.js"></script>
+<script>
+(function () {
+  // theme toggle (viewer choice wins both ways over the OS setting)
+  const btn = document.getElementById("themeBtn");
+  const isDark = () => document.documentElement.dataset.theme
+    ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  const label = () => { btn.textContent = isDark() ? "Light mode" : "Dark mode"; };
+  label();
+  btn.addEventListener("click", () => {
+    const t = isDark() ? "light" : "dark";
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem("theme", t); } catch (e) {}
+    label(); document.dispatchEvent(new Event("themechange"));
+  });
+
+  Charts.hbar(document.getElementById("c-head"), [
+    { name: "Oracle of 3 planners", value: 51.2, kind: "base" },
+    { name: "Claude", value: 44.8, kind: "ours" },
+    { name: "hybrid A* + optim", value: 41.8, kind: "base" },
+    { name: "RRT* + optim", value: 41.1, kind: "base" },
+    { name: "lattice", value: 34.9, kind: "base" },
+    { name: "UniAD (end-to-end)", value: 32.0, kind: "e2e" },
+  ], { fmt: (v) => v.toFixed(1), valueLabel: "HD-Score", min: 0, max: 60, ticks: [0, 20, 40, 60],
+       aria: "Bar chart of HD-Score: Claude 44.8, best planner 41.8, UniAD 32.0, oracle 51.2" });
+
+  Charts.grouped(document.getElementById("c-tier"), [
+    { tier: "Easy", claude: 73.2, hybrid: 71.0 },
+    { tier: "Medium", claude: 51.0, hybrid: 48.3 },
+    { tier: "Hard", claude: 35.3, hybrid: 34.8 },
+    { tier: "Extreme", claude: 19.7, hybrid: 13.0 },
+  ], [{ key: "claude", label: "Claude", var: "--series-1" }, { key: "hybrid", label: "hybrid A* + optim alone", var: "--ref-bar" }],
+  { catKey: "tier", catLabel: "Difficulty", fmt: (v) => v.toFixed(1), max: 80, aria: "HD-Score by difficulty tier, Claude against hybrid A* + optim" });
+
+  // video gallery: tabs (without JS every example is shown); pause videos that are hidden
+  const gal = document.getElementById("gallery"), exs = [...gal.querySelectorAll("figure.ex")], tabs = gal.querySelector(".tabs");
+  const show = (k) => {
+    exs.forEach((f, i) => {
+      f.hidden = i !== k; f.setAttribute("role", "tabpanel"); f.id = `ex-panel-${i}`; f.setAttribute("aria-labelledby", `ex-tab-${i}`);
+      if (i !== k) f.querySelector("video").pause();
+    });
+    [...tabs.children].forEach((b, i) => { b.setAttribute("aria-selected", String(i === k)); b.tabIndex = i === k ? 0 : -1; });
+  };
+  exs.forEach((f, i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.setAttribute("role", "tab"); b.id = `ex-tab-${i}`; b.setAttribute("aria-controls", `ex-panel-${i}`); b.textContent = `${i + 1} · ${f.dataset.label}`;
+    b.addEventListener("click", () => show(i));
+    b.addEventListener("keydown", (e) => {
+      const k = e.key === "ArrowRight" ? (i + 1) % exs.length : e.key === "ArrowLeft" ? (i + exs.length - 1) % exs.length : null;
+      if (k !== null) { e.preventDefault(); show(k); tabs.children[k].focus(); }
+    });
+    tabs.appendChild(b);
+  });
+  show(0);
+})();
+</script>
+</body>
+</html>
